@@ -1,0 +1,6 @@
+{
+  "terminator-odds": {
+    "command": "node",
+    "args": ["${CLAUDE_PLUGIN_ROOT}/bin/terminator-odds.js", "mcp"]
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "terminator-odds",
+  "description": "terminator-odds: calibrated decisions with a cyborg attitude.",
+  "owner": { "name": "ba703863" },
+  "plugins": [
+    {
+      "name": "terminator-odds",
+      "description": "Calibrated yes/no, choice and score decisions as a skill and MCP tools, with a red HUD, voice and clips.",
+      "source": "./",
+      "category": "productivity"
+    }
+  ]
+}

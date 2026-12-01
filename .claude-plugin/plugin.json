@@ -1,0 +1,10 @@
+{
+  "name": "terminator-odds",
+  "version": "0.1.0",
+  "description": "Calibrated yes/no, choice and score decisions (Jev 1.14, GPT decisions) as a skill and MCP tools, with a red HUD, a cyborg voice and your own movie clips. Set TERMINATOR_ODDS_FX=off for silent agent runs.",
+  "author": { "name": "ba703863" },
+  "homepage": "https://github.com/ba703863/terminator-odds",
+  "repository": "https://github.com/ba703863/terminator-odds",
+  "license": "MIT",
+  "keywords": ["decision", "probability", "jev", "mcp", "fun"]
+}

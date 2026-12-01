@@ -1,0 +1,31 @@
+{
+  "name": "terminator-odds",
+  "version": "0.1.0",
+  "description": "Calibrated yes/no, choice and score decisions from decision models (Jev, GPT decisions) with a red HUD, a cyborg voice and movie clips. Quiet JSON mode for agents.",
+  "type": "module",
+  "bin": {
+    "terminator-odds": "bin/terminator-odds.js"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "hooks/",
+    "skills/",
+    ".claude-plugin/",
+    ".mcp.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": ["decision", "probability", "jev", "ai-gateway", "mcp", "claude-code", "skill", "cli"],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ba703863/terminator-odds.git"
+  },
+  "license": "MIT"
+}

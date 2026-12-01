@@ -4,47 +4,51 @@ import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { BIN, cliEnv, fakeGateway, runCli } from './helpers.js';
+import { BIN, cliEnv, fakeOpenRouter, runCli } from './helpers.js';
 
 let gw;
 before(async () => {
-  gw = await fakeGateway((body) =>
-    body.questions.map((q) => {
-      // The second-opinion model always disagrees, to exercise CONFLICT.
-      const contrarian = body.model.startsWith('openai/');
-      if (q.type === 'predicate') return { type: 'predicate', name: q.name, probability: contrarian ? 0.9 : 0.05 };
-      if (q.type === 'choice')
-        return {
-          type: 'choice',
-          name: q.name,
-          choice: q.choices[1].value,
-          confidence: 0.8,
-          probabilities: q.choices.map((c, i) => ({ value: c.value, probability: i === 1 ? 0.8 : 0.2 / (q.choices.length - 1) })),
-        };
-      return {
-        type: 'score',
-        name: q.name,
-        score: 1.2,
-        confidence: 0.6,
-        probabilities: q.levels.map((l, i) => ({ value: i, label: l.label, probability: 1 / q.levels.length })),
-      };
-    }),
+  gw = await fakeOpenRouter((body) =>
+    Object.fromEntries(
+      Object.entries(body.questions).map(([name, q]) => {
+        // The second-opinion model always disagrees, to exercise CONFLICT.
+        const contrarian = body.model.startsWith('openai/');
+        if (q.type === 'noul') return [name, { type: 'noul', noul: contrarian ? 0.9 : 0.05 }];
+        if (q.type === 'choice') {
+          const keys = Object.keys(q.criteria);
+          return [name, {
+            type: 'choice',
+            choice: keys[1],
+            confidence: 0.8,
+            probabilities: Object.fromEntries(keys.map((k, i) => [k, i === 1 ? 0.8 : 0.2 / (keys.length - 1)])),
+          }];
+        }
+        return [name, {
+          type: 'score',
+          score: 1.2,
+          confidence: 0.6,
+          legend: Object.fromEntries(q.criteria.map((c, i) => [String(i), c])),
+          probabilities: Object.fromEntries(q.criteria.map((c, i) => [String(i), 1 / q.criteria.length])),
+        }];
+      }),
+    ),
   );
 });
 after(() => gw.close());
 
-test('ask: JSON when piped, default model jev-1.14.0, context from stdin', async () => {
+test('ask: JSON when piped, default model jev-1.14, context from stdin', async () => {
   const r = await runCli(['Will John pull the trigger?'], { env: cliEnv(gw), stdin: 'John is shaking.' });
   assert.equal(r.code, 0, r.stderr);
   const out = JSON.parse(r.stdout);
   assert.equal(out.verdict, 'negative');
   assert.equal(out.probability, 0.05);
-  assert.equal(out.model, 'typesafe-ai/jev-1.14.0');
+  assert.equal(out.model, 'typesafe/jev-1.14');
+  assert.equal(out.cost, 0.00000042);
   const req = gw.requests.at(-1);
-  assert.equal(req.url, '/v1/decisions');
+  assert.equal(req.url, '/api/alpha/decisions');
   assert.equal(req.auth, 'Bearer test-key');
-  assert.equal(req.body.input, 'John is shaking.');
-  assert.equal(req.body.questions[0].instructions, 'Will John pull the trigger?');
+  assert.equal(req.body.state, 'John is shaking.');
+  assert.deepEqual(req.body.questions, { odds: { type: 'noul', instructions: 'Will John pull the trigger?' } });
 });
 
 test('--exit-code maps negative to 1', async () => {
@@ -55,9 +59,12 @@ test('--exit-code maps negative to 1', async () => {
 test('choose and score', async () => {
   const c = JSON.parse((await runCli(['choose', 'Which team?', '-o', 'billing', '-o', 'shipping: parcels', '-c', 'box arrived broken'], { env: cliEnv(gw) })).stdout);
   assert.equal(c.choice, 'shipping');
-  assert.deepEqual(gw.requests.at(-1).body.questions[0].choices[1], { value: 'shipping', description: 'parcels' });
+  assert.deepEqual(gw.requests.at(-1).body.questions.choice.criteria, { billing: 'billing', shipping: 'parcels' });
+  assert.deepEqual(c.probabilities[1], { value: 'shipping', probability: 0.8 });
   const s = JSON.parse((await runCli(['score', 'How urgent?', '--levels', 'low,medium,high', '-c', 'site down'], { env: cliEnv(gw) })).stdout);
   assert.equal(s.level, 'medium');
+  assert.deepEqual(gw.requests.at(-1).body.questions.score.criteria, ['low', 'medium', 'high']);
+  assert.equal(s.probabilities[2].label, 'high');
 });
 
 test('images are sent as data URLs', async () => {
@@ -65,9 +72,10 @@ test('images are sent as data URLs', async () => {
   writeFileSync(img, Buffer.from('89504e470d0a1a0a', 'hex'));
   const r = await runCli(['Is there an error dialog?', '-i', img, '-c', 'screenshot'], { env: cliEnv(gw) });
   assert.equal(r.code, 0, r.stderr);
-  const part = gw.requests.at(-1).body.input[0].content[1];
-  assert.equal(part.type, 'input_image');
-  assert.match(part.image_url, /^data:image\/png;base64,/);
+  const { state } = gw.requests.at(-1).body;
+  assert.equal(state[0], 'screenshot');
+  assert.equal(state[1].type, 'image_url');
+  assert.match(state[1].image_url.url, /^data:image\/png;base64,/);
 });
 
 test('second opinion reports conflict', async () => {
@@ -76,7 +84,7 @@ test('second opinion reports conflict', async () => {
   assert.equal(out.second_opinion.model, 'openai/gpt-6-luna-decisions');
 });
 
-test('gateway errors exit 2 with a JSON error', async () => {
+test('API errors exit 2 with a JSON error', async () => {
   const r = await runCli(['q', '-c', 'ctx', '-m', 'bad/model'], { env: cliEnv(gw) });
   assert.equal(r.code, 2);
   assert.equal(JSON.parse(r.stdout).error.message, 'Model not found');
@@ -84,10 +92,24 @@ test('gateway errors exit 2 with a JSON error', async () => {
 
 test('missing key is a clear error', async () => {
   const env = cliEnv(gw);
-  delete env.AI_GATEWAY_API_KEY;
+  delete env.OPENROUTER_API_KEY;
   const r = await runCli(['q', '-c', 'ctx'], { env });
   assert.equal(r.code, 2);
-  assert.match(r.stderr, /AI_GATEWAY_API_KEY/);
+  assert.match(r.stderr, /OPENROUTER_API_KEY/);
+});
+
+test('batch file takes an OpenRouter questions map', async () => {
+  const f = join(tmpdir(), `tod-batch-${process.pid}.json`);
+  writeFileSync(f, JSON.stringify({
+    input: 'box arrived crushed, refund please',
+    questions: {
+      refund: { type: 'predicate', instructions: 'Refund request?' },
+      queue: { type: 'choice', instructions: 'Which queue?', criteria: { billing: 'money', shipping: 'parcels' } },
+    },
+  }));
+  const out = JSON.parse((await runCli(['batch', f], { env: cliEnv(gw) })).stdout);
+  assert.deepEqual(out.verdict, ['negative', 'shipping']);
+  assert.equal(gw.requests.at(-1).body.questions.refund.type, 'noul');
 });
 
 test('text format', async () => {

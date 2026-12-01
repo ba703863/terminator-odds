@@ -1,7 +1,7 @@
 // Minimal MCP server (JSON-RPC 2.0 over newline-delimited stdio). No dependencies.
 import { createInterface } from 'node:readline';
 import { readFileSync } from 'node:fs';
-import { choiceQuestion, decide, predicateQuestion, scoreQuestion } from './decide.js';
+import { choiceQuestion, decide, predicateQuestion, rawQuestions, scoreQuestion } from './decide.js';
 import { launchFx } from './fx.js';
 import { plainText } from './hud.js';
 
@@ -18,10 +18,10 @@ const contextProps = {
     type: 'array',
     items: { type: 'string' },
     maxItems: 8,
-    description: 'Optional images: local file paths, http(s) URLs or data URLs (png, jpeg, webp, gif). jev-1.14.0 accepts images.',
+    description: 'Optional images: local file paths, http(s) URLs or data URLs (png or jpeg for Jev; webp for some other models).',
   },
   data: { type: 'object', description: 'Optional structured JSON input asked about along with the context.' },
-  model: { type: 'string', description: 'Decision model id. Default typesafe-ai/jev-1.14.0.' },
+  model: { type: 'string', description: 'OpenRouter decisions model id. Default typesafe/jev-1.14.' },
   second_opinion: {
     type: ['boolean', 'string'],
     description: 'Also ask a second model (true = openai/gpt-6-luna-decisions, or a model id). Reports conflict when they disagree.',
@@ -104,11 +104,11 @@ export const TOOLS = [
   {
     name: 'decide',
     description:
-      'Ask up to 20 typed questions about the same context in one call (raw decision API questions: {type:"predicate"|"choice"|"score", name, instructions, choices|levels}). Answers come back in order.',
+      'Ask several typed questions about the same context in one call. questions is a map keyed by name, in OpenRouter Decisions shape: {"is_bug": {"type": "noul", "instructions": "..."}, "team": {"type": "choice", "instructions": "...", "criteria": {"payments": "description", "frontend": "description"}}, "urgency": {"type": "score", "instructions": "...", "criteria": ["low", "medium", "high"]}}. noul = yes/no probability. Answers come back in the same order.',
     inputSchema: {
       type: 'object',
       properties: {
-        questions: { type: 'array', minItems: 1, maxItems: 20, items: { type: 'object' } },
+        questions: { type: 'object', additionalProperties: { type: 'object' } },
         ...contextProps,
       },
       required: ['questions'],
@@ -133,7 +133,7 @@ export async function callTool(name, args, config, deps = {}) {
   if (name === 'odds') questions = [predicateQuestion(args.question)];
   else if (name === 'choose') questions = [choiceQuestion(args.question, args.options || [])];
   else if (name === 'score') questions = [scoreQuestion(args.question, (args.levels || []).map(asLevel))];
-  else if (name === 'decide') questions = args.questions;
+  else if (name === 'decide') questions = rawQuestions(args.questions);
   else throw new Error(`Unknown tool ${name}`);
 
   if (!common.input && name !== 'decide') common.input = args.question;

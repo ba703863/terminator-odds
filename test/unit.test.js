@@ -1,36 +1,36 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildRequest } from '../src/gateway.js';
-import { choiceQuestion, normalizeAnswer, parseOption, predicateVerdict, scoreQuestion } from '../src/decide.js';
+import { buildRequest } from '../src/openrouter.js';
+import { choiceQuestion, normalizeAnswer, parseOption, predicateVerdict, rawQuestions, scoreQuestion } from '../src/decide.js';
 import { clipKind, voiceLine } from '../src/fx.js';
 import { plainText } from '../src/hud.js';
 import { parseCli } from '../src/cli.js';
 import { fxLevel } from '../src/config.js';
 
-test('text-only request uses a plain string input', () => {
-  const body = buildRequest({ input: 'ctx', questions: [{ type: 'predicate', instructions: 'q' }], model: 'm/x' });
-  assert.deepEqual(body, { model: 'm/x', input: 'ctx', questions: [{ type: 'predicate', instructions: 'q' }] });
+const Q = [{ name: 'odds', type: 'noul', instructions: 'q' }];
+
+test('text-only request sends state as a plain string and questions as a map', () => {
+  const body = buildRequest({ input: 'ctx', questions: Q, model: 'm/x' });
+  assert.deepEqual(body, { model: 'm/x', state: 'ctx', questions: { odds: { type: 'noul', instructions: 'q' } } });
 });
 
-test('images and data become content parts; zdr goes to providerOptions', () => {
-  const body = buildRequest({
-    input: 'ctx',
-    images: ['data:image/png;base64,AAA'],
-    data: { a: 1 },
-    questions: [{ type: 'predicate', instructions: 'q' }],
-    model: 'm/x',
-    zdr: true,
-  });
-  assert.deepEqual(body.input[0].content, [
-    { type: 'input_text', text: 'ctx' },
-    { type: 'input_json', data: { a: 1 } },
-    { type: 'input_image', image_url: 'data:image/png;base64,AAA', detail: 'auto' },
-  ]);
-  assert.deepEqual(body.providerOptions, { gateway: { zeroDataRetention: true } });
+test('images become image_url parts in a state array; zdr goes to provider', () => {
+  const body = buildRequest({ input: 'ctx', images: ['data:image/png;base64,AAA'], data: { a: 1 }, questions: Q, model: 'm/x', zdr: true });
+  assert.deepEqual(body.state, ['ctx', { data: { a: 1 } }, { type: 'image_url', image_url: { url: 'data:image/png;base64,AAA' } }]);
+  assert.deepEqual(body.provider, { zdr: true });
+  assert.deepEqual(buildRequest({ input: 'ctx', data: { a: 1 }, questions: Q }).state, { context: 'ctx', data: { a: 1 } });
 });
 
-test('empty context still sends a non-empty input', () => {
-  assert.equal(buildRequest({ input: '  ', questions: [{ type: 'predicate', instructions: 'q' }] }).input, '(no additional context)');
+test('empty context still sends a non-empty state; names must be unique', () => {
+  assert.equal(buildRequest({ input: '  ', questions: Q }).state, '(no additional context)');
+  assert.throws(() => buildRequest({ input: 'x', questions: [...Q, ...Q] }), /Duplicate/);
+});
+
+test('raw questions accept a map or an array, and "predicate" as an alias for noul', () => {
+  assert.deepEqual(rawQuestions({ a: { type: 'predicate', instructions: 'q' } }), [{ name: 'a', type: 'noul', instructions: 'q' }]);
+  const [s] = rawQuestions([{ type: 'score', instructions: 'q', criteria: ['low: fine', 'high'] }]);
+  assert.equal(s.name, 'q1');
+  assert.deepEqual(s.labels, ['low', 'high']);
 });
 
 test('predicate verdict band', () => {
@@ -44,19 +44,21 @@ test('predicate verdict band', () => {
 test('options and levels parse "value: description"', () => {
   assert.deepEqual(parseOption('billing: refunds and payments'), { value: 'billing', description: 'refunds and payments' });
   assert.deepEqual(parseOption('plain'), { value: 'plain' });
-  assert.deepEqual(choiceQuestion('q', ['a', 'b: B']).choices, [{ value: 'a' }, { value: 'b', description: 'B' }]);
+  assert.deepEqual(choiceQuestion('q', ['a', 'b: B']).criteria, { a: 'a', b: 'B' });
   assert.throws(() => scoreQuestion('q', ['only-one']));
 });
 
 test('score answers map to the nearest level', () => {
   const q = scoreQuestion('how bad', ['low', 'medium', 'high']);
-  const a = normalizeAnswer({ type: 'score', name: 'score', score: 1.6, confidence: 0.5, probabilities: [] }, q);
+  const a = normalizeAnswer({ type: 'score', score: 1.6, confidence: 0.5, probabilities: { 0: 0.1, 1: 0.3, 2: 0.6 } }, q);
   assert.equal(a.level, 'high');
   assert.equal(a.verdict, 'high');
+  assert.deepEqual(a.probabilities[0], { value: '0', label: 'low', probability: 0.1 });
 });
 
 test('refusals are kept in place', () => {
-  assert.equal(normalizeAnswer({ type: 'refusal', name: 'x' }, { instructions: 'q' }).verdict, 'refused');
+  assert.equal(normalizeAnswer({ type: 'refusal' }, { name: 'x', type: 'noul', instructions: 'q' }).verdict, 'refused');
+  assert.equal(normalizeAnswer({ type: 'noul', noul: 0.7 }, Q[0]).verdict, 'positive');
 });
 
 test('voice line and clip mapping', () => {
@@ -69,7 +71,7 @@ test('voice line and clip mapping', () => {
 
 test('plain HUD text shows probability and verdict', () => {
   const t = plainText({
-    model: 'typesafe-ai/jev-1.14.0',
+    model: 'typesafe/jev-1.14',
     answers: [{ type: 'predicate', question: 'Will you pull the trigger?', probability: 0.05, verdict: 'negative' }],
   });
   assert.match(t, /PROBABILITY: 5\.0%/);
@@ -83,6 +85,7 @@ test('--second-opinion takes an optional model id', () => {
   assert.equal(p.values['second-opinion'], true);
   assert.deepEqual(p.positionals, ['Will it rain?']);
   assert.equal(parseCli(['choose', 'q', '-o', 'a']).command, 'choose');
+  assert.equal(parseCli(['q', '-2', '~typesafe/jev-latest']).values['second-model'], '~typesafe/jev-latest');
 });
 
 test('fx level: CI and env switch effects off', () => {

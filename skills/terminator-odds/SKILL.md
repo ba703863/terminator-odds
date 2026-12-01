@@ -22,7 +22,7 @@ Otherwise run the CLI: `node ${CLAUDE_PLUGIN_ROOT}/bin/terminator-odds.js` insid
 
 1. **Write the context first.** The model sees only `context` (plus images/data). Summarize the relevant facts from the conversation, files, diffs or logs, completely and neutrally. Do not include your own guess at the answer.
 2. **One crisp question.** Phrase a yes/no question so "yes" is the outcome being measured: "Will this migration lock the users table for more than a second?" not "Is this OK?".
-3. **Images:** pass screenshots or photos with `-i path.png` (repeatable) or `images: [...]` in MCP. The default model `typesafe-ai/jev-1.14.0` accepts images.
+3. **Images:** pass screenshots or photos with `-i path.png` (repeatable) or `images: [...]` in MCP. The default model `typesafe/jev-1.14` reads png and jpeg.
 4. **Second opinion:** add `-2` (or `second_opinion: true`) for important calls; it asks `openai/gpt-6-luna-decisions` in parallel and reports `CONFLICT` when the machines disagree.
 5. **Sensitive input:** add `--zdr` / `zero_data_retention: true`.
 
@@ -49,4 +49,4 @@ git diff --staged | terminator-odds "Does this diff contain a secret or credenti
 
 ## Setup problems
 
-Run `terminator-odds doctor`. It needs `AI_GATEWAY_API_KEY` (Vercel AI Gateway) in the environment or in `~/.terminator-odds/.env`. Never ask the user to paste keys into the chat; ask them to set the variable themselves.
+Run `terminator-odds doctor`. It needs `OPENROUTER_API_KEY` (OpenRouter) in the environment or in `~/.terminator-odds/.env`. Never ask the user to paste keys into the chat; ask them to set the variable themselves.

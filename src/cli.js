@@ -2,7 +2,7 @@ import { fstatSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { resolveConfig } from './config.js';
-import { choiceQuestion, decide, NEGATIVE, POSITIVE, predicateQuestion, scoreQuestion, UNCERTAIN } from './decide.js';
+import { choiceQuestion, decide, NEGATIVE, POSITIVE, predicateQuestion, rawQuestions, scoreQuestion, UNCERTAIN } from './decide.js';
 import { launchFx, pickClip, which } from './fx.js';
 import { plainText, renderHud } from './hud.js';
 
@@ -21,11 +21,11 @@ Usage
 
 Context (what the question is about)
   -c, --context <text|@file|->   text, a file, or - for stdin (piped stdin is read automatically)
-  -i, --image <path|url>         image input, repeatable (jev-1.14.0 accepts images)
+  -i, --image <path|url>         image input, repeatable (Jev 1.14 reads png and jpeg)
   -d, --data <json|@file>        structured JSON input
 
 Model
-  -m, --model <id>               default ${'$'}TERMINATOR_ODDS_MODEL or typesafe-ai/jev-1.14.0
+  -m, --model <id>               any OpenRouter decisions model; default ${'$'}TERMINATOR_ODDS_MODEL or typesafe/jev-1.14
   -2, --second-opinion [id]      also ask another model (default openai/gpt-6-luna-decisions), flag CONFLICT
       --uncertain <lo,hi>        predicate band reported as INSUFFICIENT DATA (default 0.4,0.6)
       --zdr                      zero data retention providers only
@@ -40,7 +40,7 @@ Output
       --exit-code                exit 0 positive, 1 negative, 3 insufficient data (2 = error)
   -h, --help / -v, --version
 
-Env: AI_GATEWAY_API_KEY (required), ELEVENLABS_API_KEY (voice), TERMINATOR_ODDS_FX=off|visual|on, CI=1 turns fx off.
+Env: OPENROUTER_API_KEY (required), ELEVENLABS_API_KEY (voice), TERMINATOR_ODDS_FX=off|visual|on, CI=1 turns fx off.
 Clips: put positive*.mp4 / negative*.mp4 / uncertain*.mp4 in ~/.terminator-odds/clips/.`;
 
 const OPTIONS = {
@@ -76,7 +76,7 @@ export function parseCli(argv) {
   const args = [...argv];
   const i = args.findIndex((a) => a === '--second-opinion' || a === '-2');
   let secondModel;
-  if (i >= 0 && args[i + 1] && /^[a-z0-9-]+\/[\w.:-]+$/.test(args[i + 1])) {
+  if (i >= 0 && args[i + 1] && /^~?[a-z0-9-]+\/[\w.:-]+$/.test(args[i + 1])) {
     secondModel = args.splice(i + 1, 1)[0];
   }
   const { values, positionals } = parseArgs({ args, options: OPTIONS, allowPositionals: true });
@@ -218,15 +218,17 @@ export async function main(argv = process.argv.slice(2)) {
 
     let result;
     if (command === 'batch') {
-      const spec = await jsonArg(positionals[0] || '-', 'batch file');
-      const req = Array.isArray(spec) ? { questions: spec } : spec;
+      const src = positionals[0] || '-';
+      // A bare path reads the file; "-" reads stdin; inline JSON and @file also work.
+      const spec = await jsonArg(src === '-' || /^[@{[]/.test(src) ? src : `@${src}`, 'batch file');
+      const req = Array.isArray(spec) || !spec?.questions ? { questions: spec } : spec;
       result = await decide({
         ...common,
         input: req.input ?? (await textArg(values.context)),
         images: [...common.images, ...(req.images || [])],
         data: common.data ?? req.data,
         model: common.model || req.model,
-        questions: req.questions,
+        questions: rawQuestions(req.questions),
       });
     } else {
       const [question, ...rest] = positionals;
@@ -253,7 +255,7 @@ export async function main(argv = process.argv.slice(2)) {
 function doctor(config) {
   const ok = (b) => (b ? 'ok ' : '-- ');
   const lines = [
-    `${ok(config.apiKey)} AI Gateway credentials (AI_GATEWAY_API_KEY / VERCEL_OIDC_TOKEN)`,
+    `${ok(config.apiKey)} OpenRouter key (OPENROUTER_API_KEY)`,
     `    model ${config.model}, second opinion ${config.secondModel}, base ${config.baseUrl}`,
     `${ok(config.elevenLabsKey)} ElevenLabs key (voice; falls back to the system voice)`,
     `${ok(which('ffplay') || which('mpv'))} video player (ffplay or mpv) for clips`,

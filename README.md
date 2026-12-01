@@ -2,13 +2,13 @@
 
 > "Probability of pulling the trigger: 5%. Negative."
 
-Hand it some context and a question. A **decision model** (default: TypeSafe **Jev 1.14**, multimodal) returns a **calibrated probability**, a choice, or a score. You get the answer in a red cyborg HUD, read aloud by a robot voice, followed by a movie clip if you've added one.
+Hand it some context and a question. A **decision model** on [OpenRouter](https://openrouter.ai) (default: TypeSafe **Jev 1.14**, reads images) returns a **calibrated probability**, a choice, or a score. You get the answer in a red cyborg HUD, read aloud by a robot voice, followed by a movie clip if you've added one.
 
 Agents and scripts get the same answer as plain JSON, with no sound or animation (`--quiet`, `TERMINATOR_ODDS_FX=off`, or `CI=1`).
 
 ```
 ▓▒░ MODEL 101 // DECISION SUBROUTINE ░▒▓
-> ANALYZING CONTEXT .... TYPESAFE-AI/JEV-1.14.0
+> ANALYZING CONTEXT .... TYPESAFE/JEV-1.14
 > QUERY: WILL THIS MIGRATION LOCK THE USERS TABLE?
 > PROBABILITY: 87.0%  [█████████████████████░░░]
  VERDICT: POSITIVE
@@ -18,7 +18,7 @@ Agents and scripts get the same answer as plain JSON, with no sound or animation
 
 ## Why
 
-LLMs are bad at producing their own probabilities. Decision models (Jev, GPT decisions, and others on Vercel AI Gateway) skip text generation. You give them typed questions and they return calibrated probabilities directly. Each call costs a fraction of a cent. That makes them good for everyday judgment calls and for gates in agent workflows:
+LLMs are bad at producing their own probabilities. Decision models (Jev, GPT decisions, Gemini Decision and others on OpenRouter's Decisions API) skip text generation. You give them typed questions and they return calibrated probabilities directly. Each call costs a fraction of a cent. That makes them good for everyday judgment calls and for gates in agent workflows:
 
 - Does this diff change public API behavior?
 - Is this log line a real outage or noise?
@@ -51,10 +51,10 @@ Or clone it and `npm link`. It needs Node 20+ and has no dependencies.
 
 | Variable | Needed for |
 |---|---|
-| `AI_GATEWAY_API_KEY` (or `VERCEL_OIDC_TOKEN`) | **Required.** [Vercel AI Gateway](https://vercel.com/docs/ai-gateway) key. One key works for Jev, GPT decisions and every other decision model. |
+| `OPENROUTER_API_KEY` | **Required.** [OpenRouter](https://openrouter.ai/settings/keys) key. One key works for Jev, GPT decisions and every other decisions model. |
 | `ELEVENLABS_API_KEY` | Optional. The cyborg voice. Without it, the system voice (`say -v Fred` on macOS) reads the verdict. |
 
-Put them in your shell profile or in `~/.terminator-odds/.env` (`KEY=value` lines). Run `terminator-odds doctor` to check your setup.
+Put them in your shell profile or in `~/.terminator-odds/.env` (`KEY=value` lines). A key file at `~/.config/openrouter/api_key` also works. Run `terminator-odds doctor` to check your setup.
 
 ## Usage
 
@@ -69,7 +69,7 @@ terminator-odds choose "Which queue?" -o billing -o "shipping: lost or damaged p
 # score on an ordered scale
 terminator-odds score "How urgent?" -l low -l medium -l high -l "page someone" -c @alert.log
 
-# images (jev-1.14.0 is multimodal)
+# images (Jev 1.14 reads png and jpeg)
 terminator-odds "Is there an error dialog on screen?" -i screenshot.png
 
 # structured data, several questions at once
@@ -84,7 +84,7 @@ terminator-odds "Is this email phishing?" -c @mail.eml -2
 | `-c, --context <text\|@file\|->` | What the question is about. Piped stdin is read automatically. |
 | `-i, --image <path\|url>` | Image input, repeatable. |
 | `-d, --data <json\|@file>` | Structured JSON input. |
-| `-m, --model <id>` | Any AI Gateway decision model. Default `typesafe-ai/jev-1.14.0`. |
+| `-m, --model <id>` | Any [OpenRouter decisions model](https://openrouter.ai/models?output_modalities=decisions). Default `typesafe/jev-1.14`. |
 | `-2, --second-opinion [id]` | Ask a second model in parallel. Default `openai/gpt-6-luna-decisions`. |
 | `--uncertain lo,hi` | Band reported as INSUFFICIENT DATA. Default `0.4,0.6`. |
 | `--zdr` | Only use zero-data-retention providers. |
@@ -95,14 +95,16 @@ terminator-odds "Is this email phishing?" -c @mail.eml -2
 
 ### Batch file
 
+Questions use OpenRouter's Decisions shape: a map keyed by name. `noul` is a yes/no probability (`predicate` also works).
+
 ```json
 {
   "input": "Customer: my package arrived crushed and I want my money back",
-  "questions": [
-    { "type": "predicate", "name": "refund", "instructions": "Is the customer asking for a refund?" },
-    { "type": "choice", "name": "queue", "instructions": "Which queue?", "choices": [{ "value": "billing" }, { "value": "shipping" }] },
-    { "type": "score", "name": "anger", "instructions": "How angry?", "levels": [{ "label": "calm" }, { "label": "annoyed" }, { "label": "furious" }] }
-  ]
+  "questions": {
+    "refund": { "type": "noul", "instructions": "Is the customer asking for a refund?" },
+    "queue": { "type": "choice", "instructions": "Which queue?", "criteria": { "billing": "Charges and refunds", "shipping": "Lost or damaged parcels" } },
+    "anger": { "type": "score", "instructions": "How angry?", "criteria": ["calm", "annoyed", "furious"] }
+  }
 }
 ```
 
@@ -110,15 +112,16 @@ terminator-odds "Is this email phishing?" -c @mail.eml -2
 
 ```json
 {
-  "model": "typesafe-ai/jev-1.14.0",
+  "model": "typesafe/jev-1.14",
+  "provider": "TypeSafe",
   "name": "odds",
   "type": "predicate",
   "question": "Will John pull the trigger?",
   "probability": 0.05,
   "verdict": "negative",
   "answers": [ ... ],
-  "usage": { "input_tokens": 41, "output_tokens": 0, "total_tokens": 41 },
-  "cost": "0.0000017"
+  "usage": { "input_tokens": 41, "output_tokens": 0 },
+  "cost": 0.0000017
 }
 ```
 
@@ -170,9 +173,9 @@ Calibration is statistical. Probabilities are well calibrated on average but can
 ## Development
 
 ```bash
-npm test   # unit tests + end-to-end against a fake gateway, no network
+npm test   # unit tests + end-to-end against a fake OpenRouter server, no network
 ```
 
 ## License
 
-MIT. Inspired by the movie. Not affiliated with or endorsed by the rights holders of *The Terminator* franchise, TypeSafe, OpenAI or Vercel.
+MIT. Inspired by the movie. Not affiliated with or endorsed by the rights holders of *The Terminator* franchise, TypeSafe, OpenAI or OpenRouter.

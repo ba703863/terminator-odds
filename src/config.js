@@ -2,9 +2,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-export const DEFAULT_MODEL = 'typesafe-ai/jev-1.14.0';
+export const DEFAULT_MODEL = 'typesafe/jev-1.14';
 export const DEFAULT_SECOND_MODEL = 'openai/gpt-6-luna-decisions';
-export const DEFAULT_BASE_URL = 'https://ai-gateway.vercel.sh/v1';
+export const DEFAULT_BASE_URL = 'https://openrouter.ai/api';
 export const DEFAULT_BAND = [0.4, 0.6];
 // Stock ElevenLabs "Adam" voice; the accent comes from eleven_v3 audio tags.
 export const DEFAULT_VOICE_ID = 'pNInz6obpgDQGcFmaJgB';
@@ -53,7 +53,7 @@ export function resolveConfig(env = process.env) {
   const home = homeDir(env);
   return {
     home,
-    apiKey: env.AI_GATEWAY_API_KEY || env.VERCEL_OIDC_TOKEN,
+    apiKey: env.OPENROUTER_API_KEY || readKeyFile(join(homedir(), '.config', 'openrouter', 'api_key')),
     baseUrl: (env.TERMINATOR_ODDS_BASE_URL || DEFAULT_BASE_URL).replace(/\/+$/, ''),
     model: env.TERMINATOR_ODDS_MODEL || DEFAULT_MODEL,
     secondModel: env.TERMINATOR_ODDS_SECOND_MODEL || DEFAULT_SECOND_MODEL,

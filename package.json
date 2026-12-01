@@ -22,7 +22,7 @@
   "engines": {
     "node": ">=20"
   },
-  "keywords": ["decision", "probability", "jev", "ai-gateway", "mcp", "claude-code", "skill", "cli"],
+  "keywords": ["decision", "probability", "jev", "openrouter", "mcp", "claude-code", "skill", "cli"],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ba703863/terminator-odds.git"

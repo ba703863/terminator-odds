@@ -19,11 +19,12 @@ export function homeDir(env = process.env) {
 export function loadEnvFile(env = process.env) {
   const file = join(homeDir(env), '.env');
   if (!existsSync(file)) return;
+  const fromFile = {};
   for (const line of readFileSync(file, 'utf8').split('\n')) {
-    const m = line.match(/^\s*(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
-    if (!m || env[m[1]] !== undefined) continue;
-    env[m[1]] = m[2].replace(/^(['"])(.*)\1$/, '$2');
+    const m = line.match(/^\s*(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
+    if (m) fromFile[m[1]] = m[2].replace(/^(['"])(.*)\1$/, '$2'); // later lines win, like a shell
   }
+  for (const [k, v] of Object.entries(fromFile)) if (env[k] === undefined) env[k] = v;
 }
 
 function readKeyFile(path) {
